@@ -83,12 +83,23 @@ class PoolCheckoutTest {
         assertPoolCharge(covered,tip,rate,distribution,feeCollector,false);
     }
     private void assertPoolCharge(boolean covered,long tip,java.math.BigDecimal rate,List<Double> distribution,String feeCollector,boolean compensation) throws Exception {
+        assertPoolCharge(covered,tip,rate,distribution,feeCollector,compensation,false,false);
+    }
+
+    @Test void sctCardOnlyForBothTargets() throws Exception {
+        for (boolean single : List.of(true,false))
+            assertPoolCharge(false, 300, new java.math.BigDecimal("3.15"), List.of(50d,50d), "application", true, true, single);
+    }
+
+    private void assertPoolCharge(boolean covered,long tip,java.math.BigDecimal rate,List<Double> distribution,
+                                  String feeCollector,boolean compensation,boolean sct,boolean single) throws Exception {
         var expected=compensation ? TipPricing.compensationQuote(tip,covered,rate,25,TipPricing.DEFAULT_PLATFORM_PERCENT,TipPricing.DEFAULT_PLATFORM_VAT_PERCENT,true) : TipPricing.poolRecipientExtraVatQuote(tip,covered,rate,25,TipPricing.DEFAULT_PLATFORM_PERCENT,TipPricing.DEFAULT_PLATFORM_VAT_PERCENT);
         UUID owner = UUID.randomUUID(), first = new UUID(0,1), second = new UUID(0,2), third = new UUID(0,3);
         var members=new ArrayList<PoolDistributionClient.Member>();
         members.add(new PoolDistributionClient.Member(first,"A",distribution.get(0),true));
         members.add(new PoolDistributionClient.Member(second,"B",distribution.get(1),true));
         if(distribution.size()==3)members.add(new PoolDistributionClient.Member(third,"C",distribution.get(2),true));
+        if (sct) members.replaceAll(m -> new PoolDistributionClient.Member(m.userId(),m.name(),m.sharePercent(),true,UUID.randomUUID()));
         UUID frozenPoolId=UUID.randomUUID();
         var poolClient = new PoolDistributionClient("http://localhost", "fixture", true) {
             @Override public Optional<Distribution> find(UUID id) { assertEquals(frozenPoolId,id);return Optional.of(new Distribution(frozenPoolId, "Team",
@@ -140,6 +151,30 @@ class PoolCheckoutTest {
         var fullAuditStore=new StripePaymentAuditorTest.MemoryStore();
         service.paymentAuditor=new StripePaymentAuditor(fullAuditStore,new StripePaymentAuditorTest.FakeClient(),null);
         service.fullFeeCompensationEnabled=compensation;
+        if (sct) {
+            service.sctWeb = true;
+            service.sctQuotes = new SctQuotes(null,io.micronaut.json.JsonMapper.createDefault()) {
+                @Override public void verify(String id, Snapshot snapshot) {
+                    assertEquals("sct_fixture",id);
+                    assertEquals(single ? 1 : 2,snapshot.count());
+                }
+            };
+            var request = new TipPaymentRequest(300L,null,"sct_fixture",false,300L,240L);
+            var result = (single ? service.create(first,request) : service.createPool(frozenPoolId,request)).orElseThrow();
+            assertEquals(19,result.quote().pricingVersion());
+            assertEquals(single ? 1 : 2,snapshots.size());
+            assertEquals(240,snapshots.stream().mapToLong(PoolTransferEntity::getAmountMinor).sum());
+            assertEquals(240,TipPricingSnapshot.from(stored.get()).recipientMinor());
+            var metadata = com.gratilo.payment.api.TransactionResponse.from(stored.get()).metadata();
+            assertFalse(metadata.contains("allocations"));
+            assertFalse(metadata.contains("sct_fixture"));
+            String payload = java.net.URLDecoder.decode(calls.getFirst(),java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(payload.contains("payment_method_types[0]=card"));
+            assertTrue(payload.contains("payment_intent_data[metadata][quote_id]=sct_fixture"));
+            for (String forbidden : List.of("on_behalf_of","application_fee_amount","transfer_data","paypal"))
+                assertFalse(payload.contains(forbidden));
+            return;
+        }
         assertThrows(StripeCheckoutService.PoolNotReadyException.class,()->service.createPool(frozenPoolId,
                 new TipPaymentRequest(tip,"Team danke","wrong-target",covered,null,null,UUID.randomUUID())));
         assertTrue(calls.isEmpty());assertNull(stored.get());assertTrue(snapshots.isEmpty());

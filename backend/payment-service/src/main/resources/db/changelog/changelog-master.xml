@@ -24,4 +24,5 @@
     <include file="payment_mgmt/019_stripe_payment_audit.sql" relativeToChangelogFile="true"/>
     <include file="payment_mgmt/020_payment_references.sql" relativeToChangelogFile="true"/>
     <include file="payment_mgmt/020_pool_dissolution.sql" relativeToChangelogFile="true"/>
+    <include file="payment_mgmt/021_sct.sql" relativeToChangelogFile="true"/>
 </databaseChangeLog>

@@ -41,7 +41,7 @@ public class StripePaymentAuditor {
         store.locked(id,a->{
             if(a.isLivemode()!=client.livemode())return;
             try{
-                var rows="POOL".equals(a.getPaymentType())?allocations.findByTransactionId(id):List.<PoolTransferEntity>of();
+                var rows=a.getChargeAccountId()==null && allocations!=null?allocations.findByTransactionId(id):List.<PoolTransferEntity>of();
                 var result=new StripePaymentAuditReader(client,a,rows).read();var data=new LinkedHashMap<>(result.data());
                 var previous=StripePaymentAuditJson.map(a.getFinancialData());
                 if(!result.gaps().isEmpty()&&!previous.isEmpty()){

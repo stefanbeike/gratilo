@@ -31,6 +31,7 @@ public class StripeWebhookController {
     com.gratilo.payment.service.StripePaymentAuditor paymentAuditor;
     @jakarta.inject.Inject @Nullable
     com.gratilo.payment.service.StripePaymentReferences paymentReferences;
+    @jakarta.inject.Inject @Nullable SctEventInbox inbox;
     private final TransactionRepository transactions;
     private final String secret;
     private final boolean testOnly;
@@ -48,6 +49,13 @@ public class StripeWebhookController {
         if (secret.isBlank() || !com.gratilo.payment.service.StripeWebhookSignature.valid(secret, payload, signature)) {
             ObservationEvents.record(observationEvents, ObservationEvents.Event.WEBHOOK_SIGNATURE_INVALID);
             return HttpResponse.unauthorized();
+        }
+        if (inbox != null) {
+            try {
+                var event = jsonMapper.readValue(payload, java.util.Map.class);
+                if (!Boolean.FALSE.equals(event.get("livemode"))) return HttpResponse.unauthorized();
+                if (inbox.accept(event)) return HttpResponse.ok();
+            } catch (java.io.IOException | IllegalArgumentException invalid) { return HttpResponse.badRequest(); }
         }
         return processVerified(payload,false);
     }

@@ -129,6 +129,7 @@ gratilo:
   platform-fee-vat-percent: ${GRATILO_PLATFORM_FEE_VAT_PERCENT:19.00}
   # Remains off until refund commission policy and sandbox acceptance have been approved.
   new-pricing-enabled: ${GRATILO_NEW_PRICING_ENABLED:false}
+  sct-web-enabled: ${GRATILO_SCT_WEB_ENABLED:false}
 
   # D01/D02/D04 approval and actual Stripe accounting evidence required.
   full-fee-compensation-enabled: ${GRATILO_FULL_FEE_COMPENSATION_ENABLED:false}

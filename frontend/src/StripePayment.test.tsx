@@ -200,3 +200,16 @@ for (const pool of [false, true]) it(`shows a copyable public reference and rece
   fireEvent.click(screen.getByRole('button', {name: 'Referenz kopieren'}))
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(publicReference))
 })
+
+it('confirms the tiered SCT quote without an optional surcharge',async()=>{
+  const fetch = mount({pool:true,quote:async()=>response({pricingVersion:19,quoteId:'sct_fixture',
+    participantCount:8,platformFeePercent:10,tipAmountMinor:500,serviceFeeMinor:0,
+    totalAmountMinor:500,recipientAmountMinor:405,platformFeeMinor:95})})
+  await review()
+  expect(await screen.findByText(/10 % für 8 Personen/)).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(pay())
+  await waitFor(()=>expect(fetch.mock.calls.some(([,opts])=>opts?.method==='POST')).toBe(true))
+  const request = fetch.mock.calls.find(([,opts])=>opts?.method==='POST')![1]!
+  expect(JSON.parse(String(request.body))).toMatchObject({feeCovered:false,idempotencyKey:'sct_fixture',expectedRecipientAmountMinor:405})
+})

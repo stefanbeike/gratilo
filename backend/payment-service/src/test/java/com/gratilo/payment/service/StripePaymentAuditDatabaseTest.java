@@ -34,6 +34,24 @@ class StripePaymentAuditDatabaseTest {
             try(var context=ApplicationContext.builder().properties(props).environments("test").build()){
                 context.registerSingleton(StripePaymentAuditClient.class,new StripePaymentAuditClient("sk_test_fixture"){@Override public boolean configured(){return false;}@Override public Map<String,Object> get(String path,String account){throw new AssertionError("No Stripe request in database test");}});
                 context.start();var store=context.getBean(StripePaymentAuditStore.class);assertInstanceOf(JpaStripePaymentAuditStore.class,store);assertNotNull(context.getBean(StripeCheckoutService.class).paymentAuditor);assertNotNull(context.getBean(PoolTransferSettlementService.class).paymentAuditor);
+                var quotes = context.getBean(SctQuotes.class);
+                var inbox = context.getBean(com.gratilo.payment.controller.SctEventInbox.class);
+                var event = Map.of("id","evt_fixture","data",Map.of("object",Map.of("metadata",Map.of("quote_id","sct_fixture"))));
+                assertTrue(inbox.accept(event));
+                assertTrue(inbox.accept(event));
+                assertEquals("evt_fixture",inbox.claim().orElseThrow());
+                assertTrue(inbox.claim().isEmpty());
+                var member = new PoolDistributionClient.Member(fresh, "", 100, true, UUID.randomUUID());
+                var pool = new PoolDistributionClient.Distribution(fresh, "", List.of(member));
+                var snapshot = quotes.snapshot(pool, false, 300, java.math.BigDecimal.ONE, 25);
+                var offer = quotes.issue(snapshot);
+                quotes.verify(offer.quoteId(), snapshot);
+                assertThrows(StripeCheckoutService.QuoteChangedException.class, () -> quotes.verify(
+                        offer.quoteId(), quotes.snapshot(pool, false, 301, java.math.BigDecimal.ONE, 25)));
+                connection.createStatement().execute("update payment_mgmt.sct_quotes set expires_at=now()-interval '1 minute'");
+                assertThrows(StripeCheckoutService.QuoteChangedException.class, () -> quotes.verify(offer.quoteId(), snapshot));
+                quotes.prune();
+                assertEquals("0",one(connection,"select count(*) from payment_mgmt.sct_quotes"));
                 var row=new StripePaymentAuditEntity();row.setPaymentId(fresh);row.setPaymentType("POOL");row.setCurrency("EUR");row.setExpectedGrossMinor(500);row.setRecipientTargetMinor(430);store.enroll(row);store.enroll(row);
                 assertTrue(store.find(historical).isEmpty());assertTrue(store.find(fresh).isPresent());assertTrue(store.due(false,100).contains(fresh));assertFalse(store.due(false,100).contains(historical));assertTrue(store.due(true,100).isEmpty());assertEquals("1",one(connection,"SELECT count(*) FROM payment_mgmt.stripe_payment_audit_event"));
                 try(var executor=Executors.newFixedThreadPool(4)){var tasks=new ArrayList<Future<?>>();for(int i=0;i<8;i++)tasks.add(executor.submit(()->store.locked(fresh,a->{if(store.event(fresh,"stripe:evt_once","charge.refunded","{}"))a.setRevision(a.getRevision()+1);})));for(var task:tasks)task.get();}

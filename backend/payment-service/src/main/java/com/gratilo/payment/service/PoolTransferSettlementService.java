@@ -27,6 +27,7 @@ public class PoolTransferSettlementService {
     private final PoolTransferRepository transfers;
     private final TransactionRepository transactions;
     private final String secret;
+    @Value("${gratilo.sct-web-enabled:false}") boolean sctWeb;
     private final boolean enabled;
     private final PoolSettlementLock lock;
 
@@ -46,7 +47,7 @@ public class PoolTransferSettlementService {
     @Scheduled(fixedDelay = "PT60S")
     @com.gratilo.observability.ObservedOperation("pool_settlement")
     public void settle() {
-        if (!enabled || secret.isBlank()) return;
+        if ((!enabled && !sctWeb) || secret.isBlank()) return;
         var pending = new LinkedHashMap<UUID, PoolTransferEntity>();
         for (String status : List.of("PENDING", "TRANSFERRED", "REVERSAL_PENDING"))
             for (var row : transfers.findByStatus(status)) pending.put(row.getId(), row);
@@ -66,6 +67,7 @@ public class PoolTransferSettlementService {
             if (!List.of("PENDING", "TRANSFERRED", "REVERSAL_PENDING").contains(allocation.getStatus())) return;
             var tx = transactions.findById(allocation.getTransactionId()).orElse(null);
             if (tx == null || !"STRIPE".equals(tx.getProvider()) || tx.getProviderReference() == null) return;
+            if (!enabled && !"SCT_SINGLE".equals(map(tx.getMetadata()).get("chargeModel"))) return;
             if (allocation.getStatus().equals("PENDING") && !allocation.isSettlementApproved()) {
                 record(allocation, "APPROVAL_REQUIRED"); return;
             }

@@ -39,14 +39,14 @@ type ApiPoolTransfer = { poolId?: string | null; id: string; transactionId: stri
 const pricingDetails = (metadata?: string | null) => {
   try {
     const saved = JSON.parse(metadata || '{}')
-    if (![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(saved.pricingVersion)) return {}
+    if (![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19].includes(saved.pricingVersion)) return {}
     return { netEstimated: [8,11,14].includes(saved.pricingVersion), stripeCollected: [8,11,14].includes(saved.pricingVersion), commissionMinor: Number.isSafeInteger(saved.platformFeeMinor) ? saved.platformFeeMinor as number : undefined,
       commissionNetMinor: Number.isSafeInteger(saved.platformFeeNetMinor) ? saved.platformFeeNetMinor as number : undefined,
       commissionTaxMinor: Number.isSafeInteger(saved.platformFeeTaxMinor) ? saved.platformFeeTaxMinor as number : undefined,
       commissionVatPercent: typeof saved.platformFeeVatPercent === 'number' ? saved.platformFeeVatPercent : undefined,
       stripeEstimateMinor: Number.isSafeInteger(saved.estimatedStripeFeeMinor) ? saved.estimatedStripeFeeMinor as number : undefined,
       feeCovered: typeof saved.feeCovered === 'boolean' ? saved.feeCovered as boolean : undefined,
-      platformPaysStripeCosts: [15,16].includes(saved.pricingVersion) }
+      platformPaysStripeCosts: [15,16,19].includes(saved.pricingVersion) }
   } catch { return {} }
 }
 const poolMetadata = (value?: string | null): PoolAllocation | undefined => { try { const parsed = value ? JSON.parse(value) : null; return parsed?.poolName ? parsed as PoolAllocation : undefined } catch { return undefined } }

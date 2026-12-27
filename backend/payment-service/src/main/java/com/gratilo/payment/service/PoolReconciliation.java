@@ -23,6 +23,10 @@ public final class PoolReconciliation {
     private final Reader stripe;
     public PoolReconciliation(PoolTransferRepository transfers,Reader stripe){this.transfers=transfers;this.stripe=stripe;}
 
+    public static boolean usesTransfers(TransactionEntity tx) {
+        return TipPricingSnapshot.from(tx).version() == 19 || isPool(tx);
+    }
+
     public static boolean isPool(TransactionEntity tx){
         try {
             var data=JsonMapper.createDefault().readValue(tx.getMetadata(),Map.class);

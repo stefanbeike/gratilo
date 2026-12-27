@@ -25,9 +25,23 @@ public class PoolTransferHistoryService {
             BigDecimal vatPercent=null;
             Boolean covered=null;
             var transaction = transactions.findById(item.getTransactionId()).orElse(null);
+            Long frozenGross = null, frozenFee = null;
+            boolean tiered = false;
             if (transaction != null) {
                 try {
                     var metadata = JsonMapper.createDefault().readValue(transaction.getMetadata(), Map.class);
+                    if ("SCT_SINGLE".equals(metadata.get("chargeModel"))) return null;
+                    tiered = metadata.get("pricingVersion") instanceof Number n && n.intValue() == 19;
+                    if (tiered && metadata.get("allocations") instanceof List<?> entries) {
+                        for (var entry : entries) {
+                            if (entry instanceof Map<?,?> row && userId.toString().equals(row.get("userId"))
+                                    && row.get("gross") instanceof Number gross && row.get("fee") instanceof Number fee
+                                    && gross.longValue() - fee.longValue() == item.getAmountMinor()) {
+                                frozenGross = gross.longValue();
+                                frozenFee = fee.longValue();
+                            }
+                        }
+                    }
                     if (metadata.get("poolName") instanceof String name) poolName = name;
                     if (metadata.get("poolId") instanceof String id) poolId=UUID.fromString(id);
                 } catch (Exception ignored) { }
@@ -43,12 +57,12 @@ public class PoolTransferHistoryService {
             }
             var frozen = transfers.findByTransactionId(item.getTransactionId());
             var historicalShare = historicalShare(item, frozen, distribution);
-            Long gross = null, fee = null;
-            if(historicalShare!=null&&transaction!=null)try{
+            Long gross = frozenGross, fee = frozenFee;
+            if(!tiered&&historicalShare!=null&&transaction!=null)try{
                 var pricing=TipPricingSnapshot.from(transaction);
                 if(TipPricingSnapshot.isGrossFeeVersion(pricing.version())){gross=item.getAmountMinor();fee=0L;}
             }catch(IllegalStateException ignored){}
-            if (gross==null&&historicalShare != null && selected != null) {
+            if (!tiered&&gross==null&&historicalShare != null && selected != null) {
                 try {
                     var weights = frozen.stream().map(row -> new PoolAllocation.Weight(row.getRecipientUserId(),row.getSharePercent())).toList();
                     var original = PoolAllocation.split(selected,weights).stream().filter(row -> row.userId().equals(userId)).findFirst().orElseThrow().amountMinor();
@@ -59,7 +73,7 @@ public class PoolTransferHistoryService {
                     item.getReversedAmountMinor(), item.getStatus(), item.getStripeTransferId(),
                     item.getStripeReversalId(), item.getCreatedAt(), item.getFailureCode(), item.getFundsAvailableAt(), item.getLastAttemptAt(),
                     historicalShare, distribution, selected, gross, fee, transaction == null || transaction.getStatus() == null ? null : transaction.getStatus().name(),commission,stripeFee,covered,poolId,commissionNet,commissionTax,vatPercent);
-        }).toList();
+        }).filter(Objects::nonNull).toList();
     }
 
     /** Stored share_percent is an original weight, not necessarily an effective percentage. */

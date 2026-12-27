@@ -4,7 +4,7 @@ import { paymentsEnabled } from './stripe'
 import { TeamAvatar } from './TeamImageEditor'
 import { CopyableReference, formatPaymentAmount, formatPaymentDate, paymentMethodName } from './PaymentReference'
 
-type Quote = { tipAmountMinor: number; serviceFeeMinor: number; totalAmountMinor: number; currency: string; serviceFeePercent: number; fixedFeeMinor: number; recipientAmountMinor: number; feeEstimated?: boolean; estimatedStripeFeeMinor?: number; feeEstimateBasis?: string; pricingVersion?: number; platformFeeMinor?: number; platformFeeNetMinor?: number; platformFeeTaxMinor?: number; platformFeeVatPercent?: number; platformFeePercent?: number; feesCollector?: string; recipientAmountEstimated?: boolean }
+type Quote = { quoteId?: string; participantCount?: number; tipAmountMinor: number; serviceFeeMinor: number; totalAmountMinor: number; currency: string; serviceFeePercent: number; fixedFeeMinor: number; recipientAmountMinor: number; feeEstimated?: boolean; estimatedStripeFeeMinor?: number; feeEstimateBasis?: string; pricingVersion?: number; platformFeeMinor?: number; platformFeeNetMinor?: number; platformFeeTaxMinor?: number; platformFeeVatPercent?: number; platformFeePercent?: number; feesCollector?: string; recipientAmountEstimated?: boolean }
 type Recipient = { userId: string; firstName?: string; lastName?: string; organisation?: string; profileImage?: string | null; paymentEnabled?: boolean; personalLinkPaused?: boolean; poolId?: string; poolName?: string | null; memberNames?: string[] }
 type SavedFlow = { amount: number; message: string; feeCovered: boolean; step: 1 | 2; attemptKey?: string; pendingSessionId?: string }
 type CheckoutStatus = { status: 'PAID' | 'PENDING' | 'FAILED'; confirmed: boolean; publicReference?: string; currency?: string; tipCurrency?: string; paidAt?: string; paymentMethod?: string; wallet?: string; receiptUrl?: string; tipAmountMinor?: number; amountPaidMinor?: number; recipientUserId?: string; recipientAmountMinor?: number; recipientAmountEstimated?: boolean; checkoutUrl?: string; poolId?: string | null; poolName?: string | null }
@@ -131,7 +131,7 @@ export function PublicTipCheckout({ session }: { session?: Session | null }) {
       if (value.tipAmountMinor !== validInputAmount || !Number.isSafeInteger(value.totalAmountMinor) || !Number.isSafeInteger(value.recipientAmountMinor)) throw new Error('Die Berechnung konnte nicht bestätigt werden. Bitte versuche es erneut.')
       return value
     }
-    Promise.all([loadQuote(false), loadQuote(true)])
+    loadQuote(false).then(async base => [base, base.pricingVersion === 19 ? base : await loadQuote(true)])
       .then(([base, covered]) => { if (current) { setQuotes({amount: validInputAmount, base, covered}); setError('') } })
       .catch(failure => { if (current) { setQuotes(null); setError(failure instanceof Error ? failure.message : 'Der Betrag konnte gerade nicht berechnet werden.') } })
     return () => { current = false }
@@ -168,10 +168,10 @@ export function PublicTipCheckout({ session }: { session?: Session | null }) {
     if (checkoutInFlight.current || !recipientId || eligibility !== true || !quote || validInputAmount !== flow.amount) return
     checkoutInFlight.current = true
     setBusy(true); setError('')
-    const attemptKey = flow.attemptKey || nextKey()
+    const attemptKey = flow.attemptKey || quote.quoteId || nextKey()
     update({ attemptKey })
     try {
-      const response = await fetch(`/payment-service/tips/${isPool ? `pools/${recipientId}` : recipientId}/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ tipAmountMinor: flow.amount, message: flow.message || null, idempotencyKey: attemptKey, feeCovered: flow.feeCovered, expectedTotalAmountMinor: quote.totalAmountMinor, expectedRecipientAmountMinor: quote.recipientAmountMinor, expectedPoolId: isPool ? recipient?.poolId : undefined }) })
+      const response = await fetch(`/payment-service/tips/${isPool ? `pools/${recipientId}` : recipientId}/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ tipAmountMinor: flow.amount, message: flow.message || null, idempotencyKey: attemptKey, feeCovered: quote.pricingVersion !== 19 && flow.feeCovered, expectedTotalAmountMinor: quote.totalAmountMinor, expectedRecipientAmountMinor: quote.recipientAmountMinor, expectedPoolId: isPool ? recipient?.poolId : undefined }) })
       const result = await response.json()
       if (!response.ok) {
         if (['CHECKOUT_ALREADY_PROCESSED','CHECKOUT_DETAILS_CONFLICT'].includes(result.code) && /^cs_test_[A-Za-z0-9_]+$/.test(result.sessionId || '')) {
@@ -281,16 +281,18 @@ export function PublicTipCheckout({ session }: { session?: Session | null }) {
         <div className="tip-breakdown" aria-live="polite">
           <SummaryLine label="Ausgewählter Betrag" value={money(quote.tipAmountMinor)} />
           {quote.platformFeeMinor != null && <SummaryLine label="Servicegebühr" value={`−${money(quote.platformFeeMinor)}`} noWrap />}
-          {flow.feeCovered && <SummaryLine label={fullFeeCompensation(quote) ? 'Freiwilliger Gebührenausgleich' : recipientExtraPricing(quote) ? 'Freiwilliges Zusatztrinkgeld' : 'Freiwilliger Zahlungsaufschlag'} value={`+${money(quote.serviceFeeMinor)}`} noWrap />}
-          {!fullFeeCompensation(quote) && !recipientExtraPricing(quote) && <SummaryLine label="Weitere Zahlungsabzüge (geschätzt)" value={`−${money(quote.totalAmountMinor - quote.recipientAmountMinor - (quote.platformFeeMinor ?? 0))}`} noWrap />}
+          {quote.pricingVersion !== 19 && flow.feeCovered && <SummaryLine label={fullFeeCompensation(quote) ? 'Freiwilliger Gebührenausgleich' : recipientExtraPricing(quote) ? 'Freiwilliges Zusatztrinkgeld' : 'Freiwilliger Zahlungsaufschlag'} value={`+${money(quote.serviceFeeMinor)}`} noWrap />}
+          {quote.pricingVersion !== 19 && !fullFeeCompensation(quote) && !recipientExtraPricing(quote) && <SummaryLine label="Weitere Zahlungsabzüge (geschätzt)" value={`−${money(quote.totalAmountMinor - quote.recipientAmountMinor - (quote.platformFeeMinor ?? 0))}`} noWrap />}
           <SummaryLine label={`${name} erhält${quote.recipientAmountEstimated ? ' voraussichtlich' : ''}`} value={money(quote.recipientAmountMinor)} noWrap />
         </div>
+        {quote.pricingVersion === 19 ? <p className="tip-note">0,45 € plus {quote.platformFeePercent} % für {quote.participantCount} {quote.participantCount === 1 ? 'Person' : 'Personen'}. Reguläre Zahlungskosten und Umsatzsteuer sind enthalten.</p> : <>
         <label className="fee-toggle"><input type="checkbox" disabled={busy || !!flow.attemptKey} checked={flow.feeCovered} onChange={event => update({ feeCovered: event.target.checked })} /><span>{fullFeeCompensation(quote) ? 'Servicegebühr freiwillig ausgleichen' : recipientExtraPricing(quote) ? `Zusätzliches Trinkgeld für ${name} geben` : 'Zahlungsgebühren freiwillig übernehmen'} (+{money(optionAmount)})</span></label>
         <p className="tip-note">{flow.feeCovered ? `${name} erhält ${money(coveredQuote.recipientAmountMinor)}.` : `Mit dieser Auswahl erhält ${name} ${money(coveredQuote.recipientAmountMinor)}. Du würdest insgesamt ${money(coveredQuote.totalAmountMinor)} zahlen.`}</p>
+        </>}
         <div className="tip-breakdown" aria-live="polite"><SummaryLine label="Du zahlst insgesamt" value={money(quote.totalAmountMinor)} total /></div>
-        <details className="checkout-fee-details"><summary>Gebührendetails anzeigen</summary>
+        {quote.pricingVersion !== 19 && <details className="checkout-fee-details"><summary>Gebührendetails anzeigen</summary>
           {fullFeeCompensation(quote) ? <p>Die Servicegebühr beträgt 0,45 € plus 5 % des ausgewählten Betrags, einschließlich 19 % Umsatzsteuer. Wenn du sie freiwillig ausgleichst, erhält {name} den ausgewählten Betrag vollständig. Auf den freiwilligen Ausgleich fällt keine weitere Servicegebühr an.</p> : <p>Die Servicegebühr und der freiwillige Zusatzbetrag werden nach dem aktuell hinterlegten Gebührenmodell berechnet. {recipientExtraPricing(quote) ? 'Der Zusatzbetrag erhöht den Empfängerbetrag; er gleicht die Servicegebühr nicht vollständig aus.' : 'Die Zahlungsabzüge und der Empfängerbetrag können von den tatsächlichen Kosten der Zahlungsabwicklung abweichen.'}</p>}
-        </details>
+        </details>}
         {flow.message && <div className="checkout-message-preview"><p>Deine Nachricht: „{flow.message}“</p><button className="text-button" disabled={busy || !!flow.attemptKey} onClick={() => { setMessageOpen(true); update({step: 1}) }}>Bearbeiten</button></div>}
         <button className="tip-pay" disabled={busy || eligibility !== true || validInputAmount !== flow.amount} onClick={startCheckout}>{busy ? 'Zahlung wird geöffnet …' : `Weiter zur Zahlung · ${money(quote.totalAmountMinor)}`}</button>
         <p className="tip-note">Schritt 3 von 3 · Bezahlen findet bei Stripe statt. Die Zahlung bestätigst du dort.</p>

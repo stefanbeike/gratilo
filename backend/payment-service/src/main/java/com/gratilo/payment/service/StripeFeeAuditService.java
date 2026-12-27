@@ -111,8 +111,8 @@ public class StripeFeeAuditService {
         audit.setUncoveredMinor(Math.subtractExact(actual,Math.subtractExact(retained,TipPricingSnapshot.from(tx).platformFeeMinor())));
         audit.setPlatformNetRevenueMinor(refunded>0||tx.getStatus()==TransactionStatus.DISPUTED||tx.getStatus()==TransactionStatus.CHARGEBACK?null:Math.subtractExact(retained,actual));audit.setBalanceTransactionId(balanceId);audit.setFeeDetails(JsonMapper.createDefault().writeValueAsString(details));
         audit.setStatus(actual==audit.getEstimatedFeeMinor()?"MATCHED":"DIFFERENCE");audit.setLastError(null);audit.setCheckedAt(OffsetDateTime.now());
-        if(!PoolReconciliation.isPool(tx))audits.update(audit);
-        if(PoolReconciliation.isPool(tx)) {
+        if(!PoolReconciliation.usesTransfers(tx))audits.update(audit);
+        if(PoolReconciliation.usesTransfers(tx)) {
             var settlement=poolLedger.read(tx,audit);
             audit.setPlatformNetRevenueMinor(settlement.economicNetRevenueMinor());
             if(!"RECONCILED".equals(settlement.status())) {
@@ -232,7 +232,7 @@ public class StripeFeeAuditService {
         Long retained=pricing==null?null:TipPricingSnapshot.isStripeCollectorVersion(pricing.version())?pricing.platformFeeMinor():Math.subtractExact(a.getChargedMinor(),pricing.recipientMinor());
         Long result=retained==null||a.getActualFeeMinor()==null?null:Math.subtractExact(retained,a.getActualFeeMinor());
         if(pricing!=null&&pricing.version()>=3)result=a.getPlatformNetRevenueMinor();
-        var pool=tx!=null&&PoolReconciliation.isPool(tx)?poolLedger.read(tx,a):null;
+        var pool=tx!=null&&PoolReconciliation.usesTransfers(tx)?poolLedger.read(tx,a):null;
         if(pool!=null)result=pool.economicNetRevenueMinor();
         return new Report(a.getTransactionId(),a.getStatus(),a.getChargedMinor(),a.getSurchargeMinor(),a.getEstimatedFeeMinor(),a.getActualFeeMinor(),a.getActualTotalFeeMinor(),a.getActualNetMinor(),a.getDifferenceMinor(),a.getUncoveredMinor(),a.getBalanceTransactionId(),a.getFeeDetails(),a.getEstimateBasis(),a.getEstimatePercent(),a.getEstimateFixedMinor(),a.getLastError(),a.getCheckedAt(),pricing==null?null:pricing.selectedMinor(),pricing==null?null:pricing.recipientMinor(),pricing==null?null:pricing.feeCovered(),retained,result,pricing==null?null:pricing.platformFeeMinor(),pricing==null?null:pricing.platformPercent(),a.getStripePaymentIntentId(),a.getStripeChargeId(),a.getStripeApplicationFeeId(),a.getApplicationFeeMinor(),a.getRefundedMinor(),a.getApplicationFeeRefundedMinor(),a.getCommissionRefundStatus(),pool==null?a.getPlatformNetRevenueMinor():pool.economicNetRevenueMinor(),a.getFeeSourceReference(),pool,pricing!=null&&TipPricingSnapshot.isStripeCollectorVersion(pricing.version())?"stripe":"application",pricing!=null&&pricing.recipientEstimated(),pricing!=null&&TipPricingSnapshot.isStripeCollectorVersion(pricing.version())?a.getActualNetMinor():null);
     });}

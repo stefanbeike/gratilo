@@ -31,7 +31,27 @@ public class StripeCheckoutService {
 
     @Inject @Value("${gratilo.full-fee-compensation-enabled:false}") boolean fullFeeCompensationEnabled;
     @Inject @io.micronaut.core.annotation.Nullable StripePaymentAuditor paymentAuditor;
+    @Value("${gratilo.sct-web-enabled:false}") boolean sctWeb;
+    @Inject @io.micronaut.core.annotation.Nullable SctQuotes sctQuotes;
     private final boolean pricingEnabled;
+
+    private static PoolDistributionClient.Distribution individual(UUID recipient) {
+        return new PoolDistributionClient.Distribution(recipient, "Einzelprofil", List.of(
+                new PoolDistributionClient.Member(recipient, "", 100, true, recipient)), recipient);
+    }
+
+    public TipQuote poolQuote(UUID ref, long amount, boolean covered) {
+        if (!sctWeb) return poolQuote(amount, covered);
+        poolLimits.validate(amount);
+        try {
+            var pool = poolClient.find(ref).orElseThrow(PoolNotReadyException::new);
+            return sctQuotes.issue(sctQuotes.snapshot(pool, false, amount, feePercent, fixedFeeMinor));
+        } catch (PoolNotReadyException invalid) {
+            throw invalid;
+        } catch (Exception failure) {
+            throw new PoolEligibilityUnavailableException(failure);
+        }
+    }
     private final PoolDistributionClient poolClient; private final PoolTransferRepository poolTransfers;
     public StripeCheckoutService(TransactionRepository transactions, ConnectedAccountRepository accounts, StripeConnectService connect, @Value("${stripe.secret-key:}") String secret, @Value("${stripe.success-url}") String successUrl, @Value("${stripe.cancel-url}") String cancelUrl, @Value("${stripe.fee-percent:3.15}") BigDecimal feePercent, @Value("${stripe.fee-fixed-minor:25}") long fixedFeeMinor, RecipientAvailability recipients) {
         this(transactions, accounts, connect, secret, successUrl, cancelUrl, feePercent, fixedFeeMinor, recipients, null, null);
@@ -73,6 +93,10 @@ public class StripeCheckoutService {
     }
     public TipQuote quote(long amount,boolean covered){return TipPricing.quote(amount,covered,feePercent,fixedFeeMinor,platformPercent);}
     public TipQuote quote(UUID recipient,long amount,boolean covered) throws Exception {
+        if (sctWeb) {
+            if (accounts.findByUserId(recipient).isEmpty()) throw new RecipientNotReadyException();
+            return sctQuotes.issue(sctQuotes.snapshot(individual(recipient), true, amount, feePercent, fixedFeeMinor));
+        }
         return directQuote(amount,covered,verifiedAccount(recipient,false).feesCollector());
     }
     private TipQuote directQuote(long amount,boolean covered,String collector) {
@@ -109,7 +133,11 @@ public class StripeCheckoutService {
             return new CheckoutStatus("PENDING", false, null, 0, 0, null, null);
         boolean paid = "paid".equals(session.get("payment_status"));
         boolean expired = "expired".equals(session.get("status"));
-        if (paid && (tx.getStatus() == TransactionStatus.PENDING || tx.getStatus() == TransactionStatus.AUTHORIZED || tx.getStatus() == TransactionStatus.FAILED)) {
+        if (TipPricingSnapshot.from(tx).version() == 19) {
+            var intentData = StripeChargeReferences.map(session.get("payment_intent"));
+            var charge = StripeChargeReferences.map(intentData.get("latest_charge"));
+            paid = paid && "succeeded".equals(intentData.get("status")) && Boolean.TRUE.equals(charge.get("captured"));
+        } else if (paid && (tx.getStatus() == TransactionStatus.PENDING || tx.getStatus() == TransactionStatus.AUTHORIZED || tx.getStatus() == TransactionStatus.FAILED)) {
             tx.setStatus(TransactionStatus.BOOKED);
             tx.setBookedAt(OffsetDateTime.now()); tx.setCompletedAt(OffsetDateTime.now());
             transactions.update(tx);
@@ -149,9 +177,12 @@ public class StripeCheckoutService {
                 attempt == null ? null : attempt.method(), attempt == null ? null : attempt.wallet(),
                 attempt == null ? null : attempt.receiptUrl());
     }
+    @Transactional
     @com.gratilo.observability.ObservedOperation("checkout_single")
     public Optional<CheckoutResponse> create(UUID recipient, TipPaymentRequest request) throws Exception {
         if(request.expectedPoolId()!=null) throw new InvalidCheckoutRequestException();
+        if (sctWeb) return createTransfers(recipient, request, true);
+        if (request.idempotencyKey() != null && request.idempotencyKey().startsWith("sct_")) throw new QuoteChangedException();
         if (request.tipAmountMinor() == null || request.tipAmountMinor() < 100 || request.tipAmountMinor() > 1000000
                 || request.idempotencyKey() == null || !request.idempotencyKey().matches("[A-Za-z0-9_-]{1,100}"))
             throw new InvalidCheckoutRequestException();
@@ -233,17 +264,29 @@ public class StripeCheckoutService {
     @Transactional
     @com.gratilo.observability.ObservedOperation("checkout_pool")
     public Optional<CheckoutResponse> createPool(UUID owner, TipPaymentRequest request) throws Exception {
+        return createTransfers(owner, request, false);
+    }
+
+    private Optional<CheckoutResponse> createTransfers(UUID owner, TipPaymentRequest request, boolean single) throws Exception {
         validateRequest(request);
+        if (!sctWeb && request.idempotencyKey().startsWith("sct_")) throw new QuoteChangedException();
         if (poolClient == null || poolTransfers == null) throw new PoolNotReadyException();
         if (secret.isBlank()) throw new IllegalStateException("Stripe is not configured");
         PoolDistributionClient.Distribution pool;
-        try { pool = poolClient.find(owner).orElseThrow(PoolNotReadyException::new); }
+        try { pool = single ? individual(owner) : poolClient.find(owner).orElseThrow(PoolNotReadyException::new); }
         catch (PoolNotReadyException confirmed) { throw confirmed; }
         catch (Exception unavailable) { throw new PoolEligibilityUnavailableException(unavailable); }
         UUID poolOwner = pool.ownerId() == null ? owner : pool.ownerId();
-        var resumed=resumeExisting(poolOwner,request,true);if(resumed.isPresent())return resumed;
+        SctQuotes.Snapshot snapshot = null;
+        if (sctWeb) {
+            if (!pricingEnabled) throw new PricingNotReleasedException();
+            if (request.feeCovered() || !request.idempotencyKey().startsWith("sct_")) throw new QuoteChangedException();
+            snapshot = sctQuotes.snapshot(pool, single, request.tipAmountMinor(), feePercent, fixedFeeMinor);
+            sctQuotes.verify(request.idempotencyKey(), snapshot);
+        }
+        var resumed=resumeExisting(poolOwner,request,!single);if(resumed.isPresent())return resumed;
         // Resume existing immutable sessions first; only a genuinely new payment gets new limits.
-        if(transactions.findByAccountUserIdAndIdempotencyKey(poolOwner,request.idempotencyKey()).isEmpty())
+        if(!single && transactions.findByAccountUserIdAndIdempotencyKey(poolOwner,request.idempotencyKey()).isEmpty())
             poolLimits.validate(request.tipAmountMinor());
         if (request.expectedPoolId()!=null && !request.expectedPoolId().equals(pool.poolId())) throw new PoolNotReadyException();
         if (pool.poolId() == null || pool.members().isEmpty()) throw new PoolNotReadyException();
@@ -252,20 +295,23 @@ public class StripeCheckoutService {
             if (!member.active() || member.sharePercent() <= 0) continue;
             if (!Double.isFinite(member.sharePercent()) || member.sharePercent() > 100) throw new PoolNotReadyException();
             try {
-                var account = eligibleAccount(member.userId(), true);
-                eligible.add(new PoolEligible(member.userId(), account.getStripeAccountId(), BigDecimal.valueOf(member.sharePercent())));
+                var account = eligibleAccount(member.userId(), !single);
+                eligible.add(new PoolEligible(sctWeb ? member.membershipId() : member.userId(), member.userId(), account.getStripeAccountId(), BigDecimal.valueOf(member.sharePercent())));
             } catch (RecipientNotReadyException confirmed) {
+                if (single) throw confirmed;
                 throw new PoolNotReadyException();
             } catch (Exception unavailable) {
                 throw new PoolEligibilityUnavailableException(unavailable);
             }
         }
         if (eligible.isEmpty()) throw new PoolNotReadyException();
-        var quote = quoteForAttempt(poolOwner,request,true);
+        var quote = snapshot == null ? quoteForAttempt(poolOwner,request,true) : snapshot.price();
         validateQuote(request, quote);
         long fee = quote.serviceFeeMinor(), total = quote.totalAmountMinor();
-        var weights = eligible.stream().map(e -> new PoolAllocation.Weight(e.userId(), e.sharePercent())).toList();
-        var shares = PoolAllocation.split(quote.recipientAmountMinor(), weights);
+        var weights = eligible.stream().map(e -> new PoolAllocation.Weight(e.key(), e.sharePercent())).toList();
+        var journal = new ArrayList<Map<String,Object>>();
+        var shares = snapshot == null ? PoolAllocation.split(quote.recipientAmountMinor(), weights)
+                : SctTariff.allocate(quote, weights, journal);
         if (shares.stream().anyMatch(share -> share.amountMinor() < TipPricing.MIN_RECIPIENT_MINOR)) throw new TipPricing.NoDistributableTipException();
         var idempotency = request.idempotencyKey();
         var existing = transactions.findByAccountUserIdAndIdempotencyKey(poolOwner, idempotency);
@@ -290,14 +336,30 @@ public class StripeCheckoutService {
             tx.setType(TransactionType.TIP); tx.setStatus(TransactionStatus.PENDING); tx.setDescription(request.message());
             tx.setIdempotencyKey(idempotency); tx.setProvider("STRIPE");
             var pricing = TipPricingSnapshot.metadata(quote,request.feeCovered());
-            pricing.put("chargeModel","POOL");pricing.put("feesCollector","application");
-            pricing.put("poolId",pool.poolId().toString()); pricing.put("poolName",pool.poolName());
+            pricing.put("chargeModel",single ? "SCT_SINGLE" : "POOL");pricing.put("feesCollector","application");
+            if (!single) {
+                pricing.put("poolId",pool.poolId().toString());
+                pricing.put("poolName",pool.poolName());
+            }
+            if (snapshot != null) {
+                pricing.put("quoteId", idempotency);
+                pricing.put("participantCount", snapshot.count());
+                pricing.put("poolVersion", snapshot.version());
+                pricing.put("distribution", snapshot.payload());
+                var usersByMembership = new HashMap<String,String>();
+                eligible.forEach(member -> usersByMembership.put(member.key().toString(), member.userId().toString()));
+                pricing.put("allocations", journal.stream().map(row -> {
+                    var entry = new LinkedHashMap<>(row);
+                    entry.put("userId", usersByMembership.get(row.get("membershipId")));
+                    return entry;
+                }).toList());
+            }
             pricing.put("poolCheckoutKey",request.idempotencyKey());
             tx.setMetadata(io.micronaut.json.JsonMapper.createDefault().writeValueAsString(pricing));
             tx = transactions.save(tx);
             if (feeAudit != null) feeAudit.snapshot(tx, quote);
-            if (paymentAuditor != null) paymentAuditor.enroll(tx,quote,"POOL",!isSandbox());
-            var eligibleById = new HashMap<UUID, PoolEligible>(); eligible.forEach(e -> eligibleById.put(e.userId(), e));
+            if (paymentAuditor != null) paymentAuditor.enroll(tx,quote,single ? "SINGLE" : "POOL",!isSandbox());
+            var eligibleById = new HashMap<UUID, PoolEligible>(); eligible.forEach(e -> eligibleById.put(e.key(), e));
             var now = OffsetDateTime.now();
             for (var share : shares) {
                 var member = eligibleById.get(share.userId());
@@ -312,13 +374,16 @@ public class StripeCheckoutService {
         String group = "gratilo_" + tx.getId();
         // Old incomplete sessions must retain their original Stripe idempotent POST payload.
         String checkoutKey = Objects.toString(json(tx.getMetadata()).get("poolCheckoutKey"),null);
-        String metadata = param("transaction_id", tx.getId().toString()) + param("pool_id", pool.poolId().toString());
+        String sctForm = !sctWeb ? "" : param("payment_method_types[0]", "card")
+                + param("metadata[tip_id]", tx.getId().toString()) + param("metadata[quote_id]", idempotency)
+                + param("payment_intent_data[metadata][tip_id]", tx.getId().toString())
+                + param("payment_intent_data[metadata][quote_id]", idempotency);
         String form = param("mode", "payment") + param("line_items[0][price_data][currency]", "eur")
                 + param("line_items[0][price_data][unit_amount]", Long.toString(total))
                 + param("line_items[0][price_data][product_data][name]", "Trinkgeld für " + Objects.toString(json(tx.getMetadata()).get("poolName"),pool.poolName()))
                 + param("line_items[0][quantity]", "1") + param("metadata[transaction_id]", tx.getId().toString())
                 + (checkoutKey==null?"":param("metadata[checkout_key]", checkoutKey))
-                + param("metadata[pool_id]", pool.poolId().toString()) + param("metadata[fee_covered]", Boolean.toString(request.feeCovered()))
+                + sctForm + (single ? "" : param("metadata[pool_id]", pool.poolId().toString())) + param("metadata[fee_covered]", Boolean.toString(request.feeCovered()))
                 + param("metadata[fee_surcharge_minor]", Long.toString(fee))
                 + param("metadata[recipient_amount_minor]",Long.toString(quote.recipientAmountMinor()))
                 + param("metadata[estimated_stripe_fee_minor]",Long.toString(quote.estimatedStripeFeeMinor())) + param("payment_intent_data[transfer_group]", group)
@@ -326,10 +391,10 @@ public class StripeCheckoutService {
                 + param("payment_intent_data[metadata][recipient_amount_minor]",Long.toString(quote.recipientAmountMinor()))
                 + param("payment_intent_data[metadata][estimated_stripe_fee_minor]",Long.toString(quote.estimatedStripeFeeMinor()))
                 + (checkoutKey==null?"":param("payment_intent_data[metadata][checkout_key]", checkoutKey))
-                + param("payment_intent_data[metadata][pool_id]", pool.poolId().toString())
-                + commissionMetadata(tx,quote,"POOL")
+                + (single ? "" : param("payment_intent_data[metadata][pool_id]", pool.poolId().toString()))
+                + commissionMetadata(tx,quote,single ? "SINGLE" : "POOL")
                 + param("success_url", successUrl) + param("cancel_url", cancelUrl);
-        var session = json(stripeRequest("/v1/checkout/sessions", form, "checkout-" + tx.getId()));
+        var session = json(stripeRequest("/v1/checkout/sessions", form, "checkout-" + (sctWeb ? idempotency : tx.getId())));
         String id = (String) session.get("id"), url = (String) session.get("url");
         if (!Boolean.FALSE.equals(session.get("livemode")) || id == null || !id.startsWith("cs_test_") || url == null)
             throw new IllegalStateException("Invalid Stripe test Checkout response");
@@ -389,7 +454,7 @@ public class StripeCheckoutService {
             throw new InvalidCheckoutRequestException();
     }
 
-    private record PoolEligible(UUID userId, String accountId, BigDecimal sharePercent) {}
+    private record PoolEligible(UUID key, UUID userId, String accountId, BigDecimal sharePercent) {}
     public static class InvalidCheckoutRequestException extends IllegalArgumentException {
         public InvalidCheckoutRequestException(){super("Die Zahlungsangaben sind ungültig. Bitte prüfe Betrag und Zahlungsversuch.");}
     }
@@ -475,8 +540,8 @@ public class StripeCheckoutService {
             throw new IllegalStateException("Stripe Accounts-v2 status could not be verified");
         status.applyTo(account);
         accounts.update(account);
-        if (!(poolMember ? status.canReceiveTransfers() : StripeAccountStatus.directReady(id,accountJson))) throw new RecipientNotReadyException();
-        return new VerifiedAccount(account,poolMember?"application":StripeAccountStatus.feesCollector(accountJson));
+        if (!(poolMember || sctWeb ? status.canReceiveTransfers() : StripeAccountStatus.directReady(id,accountJson))) throw new RecipientNotReadyException();
+        return new VerifiedAccount(account,poolMember || sctWeb?"application":StripeAccountStatus.feesCollector(accountJson));
     }
 
     public static class RecipientNotReadyException extends IllegalStateException {

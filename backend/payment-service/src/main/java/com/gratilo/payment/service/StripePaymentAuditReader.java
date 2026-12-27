@@ -175,7 +175,7 @@ final class StripePaymentAuditReader {
             if(summed!=reversed)gaps.add("REVERSALS_NOT_RECONCILED");reversals.sort(Comparator.comparing(x->x.get("id").toString()));t.put("reversals",reversals);transfers.add(t);delivered=Math.addExact(delivered,amount-reversed);
         }
         if("SINGLE".equals(audit.getPaymentType())&&minor(charge.get("amount_refunded"))==0&&delivered!=audit.getRecipientTargetMinor())gaps.add("SINGLE_DISTRIBUTION_PENDING");
-        if("POOL".equals(audit.getPaymentType())){
+        if("POOL".equals(audit.getPaymentType()) || !allocations.isEmpty()){
             if(allocations.isEmpty())gaps.add("POOL_ALLOCATION_MISSING");
             long owed=0;for(var a:allocations)owed=Math.addExact(owed,a.getAmountMinor()-a.getReversalAmountMinor());
             if(delivered!=owed)gaps.add("POOL_DISTRIBUTION_PENDING");

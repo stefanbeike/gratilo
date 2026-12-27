@@ -46,7 +46,7 @@ public class TipController {
     }
     @Get("/pools/{ownerUserId}/quote") public TipQuote poolQuote(UUID ownerUserId, @QueryValue @jakarta.validation.constraints.Min(100) @jakarta.validation.constraints.Max(1000000) long amountMinor, @QueryValue(value = "feeCovered", defaultValue = "false") boolean feeCovered) {
         if(checkoutService==null)new com.gratilo.payment.service.PoolPaymentLimits(200,50000).validate(amountMinor);
-        return checkoutService==null?TipPricing.poolRecipientExtraVatQuote(amountMinor,feeCovered,feePercent,fixedFeeMinor,TipPricing.DEFAULT_PLATFORM_PERCENT,TipPricing.DEFAULT_PLATFORM_VAT_PERCENT):checkoutService.poolQuote(amountMinor,feeCovered);
+        return checkoutService==null?TipPricing.poolRecipientExtraVatQuote(amountMinor,feeCovered,feePercent,fixedFeeMinor,TipPricing.DEFAULT_PLATFORM_PERCENT,TipPricing.DEFAULT_PLATFORM_VAT_PERCENT):checkoutService.poolQuote(ownerUserId,amountMinor,feeCovered);
     }
     @io.micronaut.security.annotation.Secured(io.micronaut.security.rules.SecurityRule.IS_ANONYMOUS)
     @Get("/pool-limits") public HttpResponse<?> poolLimits(){
@@ -122,6 +122,12 @@ public class TipController {
             return HttpResponse.status(HttpStatus.BAD_GATEWAY).body(java.util.Map.of("message", "Stripe Checkout konnte nicht erstellt werden."));
         }
     }
+    @io.micronaut.http.annotation.Error(exception = StripeCheckoutService.PoolNotReadyException.class)
+    public HttpResponse<?> invalidDistribution(StripeCheckoutService.PoolNotReadyException failure) {
+        return HttpResponse.status(HttpStatus.CONFLICT).body(java.util.Map.of("code", "POOL_NOT_READY",
+                "message", "Für diese Zahlung sind ein bis acht aktive Poolmitglieder mit gültigen Anteilen erforderlich."));
+    }
+
     @io.micronaut.http.annotation.Error(global = true, exception = TipPricing.NoDistributableTipException.class)
     public HttpResponse<?> tipTooSmall(TipPricing.NoDistributableTipException failure) {
         return HttpResponse.badRequest(java.util.Map.of("code","TIP_TOO_SMALL_AFTER_FEES","message",failure.getMessage()));

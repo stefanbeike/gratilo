@@ -13,7 +13,11 @@ import java.util.*;
 @Singleton
 public class PoolDistributionClient {
     @jakarta.inject.Inject ObservationEvents observationEvents;
-    public record Member(UUID userId, String name, double sharePercent, boolean active) {}
+    public record Member(UUID userId, String name, double sharePercent, boolean active, UUID membershipId) {
+        public Member(UUID userId, String name, double sharePercent, boolean active) {
+            this(userId, name, sharePercent, active, null);
+        }
+    }
     public record Distribution(UUID poolId, String poolName, List<Member> members, UUID ownerId) { public Distribution(UUID poolId,String poolName,List<Member> members){this(poolId,poolName,members,null);} }
     private final String base, key;
     private final boolean enabled;
@@ -41,7 +45,8 @@ public class PoolDistributionClient {
             members.add(new Member(UUID.fromString(Objects.toString(member.get("userId"), "")),
                     Objects.toString(member.get("name"), ""),
                     member.get("sharePercent") instanceof Number amount ? amount.doubleValue() : 0,
-                    Boolean.TRUE.equals(member.get("active"))));
+                    Boolean.TRUE.equals(member.get("active")),
+                    member.get("membershipId") instanceof String id ? UUID.fromString(id) : null));
         }
         UUID ownerId=json.get("ownerId") instanceof String value?UUID.fromString(value):owner;
         return Optional.of(new Distribution(poolId, name, List.copyOf(members), ownerId));

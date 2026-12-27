@@ -8,7 +8,7 @@ public final class PoolResponses { private PoolResponses() {}
   public Pool(UUID id,String name,UUID ownerId,List<Member> members,String profileImage){this(id,name,ownerId,members,profileImage,null);}
   public Pool(UUID id,String name,UUID ownerId,List<Member> members){this(id,name,ownerId,members,null);}
  }
- @Serdeable public record DistributionMember(UUID userId,String name,String email,double sharePercent,boolean active,boolean stripeOnboardingCompleted) {}
+ @Serdeable public record DistributionMember(UUID userId,String name,String email,double sharePercent,boolean active,boolean stripeOnboardingCompleted,UUID membershipId) {}
  @Serdeable public record Distribution(UUID poolId,String poolName,List<DistributionMember> members,UUID ownerId) { public Distribution(UUID poolId,String poolName,List<DistributionMember> members){this(poolId,poolName,members,null);} }
  @Serdeable public record PublicPool(UUID ownerId,String name,List<String> memberNames,String profileImage,UUID poolId,String paymentTarget) { public PublicPool(UUID ownerId,String name,List<String> memberNames,String profileImage){this(ownerId,name,memberNames,profileImage,null,"POOL");} public PublicPool(UUID ownerId,String name,List<String> memberNames){this(ownerId,name,memberNames,null);} }
 }
