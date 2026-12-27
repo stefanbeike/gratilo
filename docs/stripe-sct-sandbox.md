@@ -84,3 +84,14 @@ Die Datenbanktests benötigen explizit isolierte Wegwerfdatenbanken auf Loopback
 ## ECS-Release
 
 Im GitHub-Workflow „Gratilo Release & Deploy Production“ auf `main` die drei Eingaben `stripe_test_mode`, `new_pricing_enabled` und `sct_web_enabled` aktivieren. `stripe_test_payouts_enabled` bleibt aus. Die Schalter gelten pro Release und müssen bei Folge-Releases erneut gesetzt werden. GitHub verlangt vor dem Rollout die persönliche Freigabe für `production`.
+
+### Sicherheitsprüfungen im Release vom 27.12.2026
+
+Der Release aktualisiert DOMPurify, Nginx, BusyBox, Micrometer und Grafana. Für HS256 verwendet der User-Service die bereits eingesetzte Nimbus-Bibliothek. Signatur, Benutzer-ID, E-Mail, Aussteller und Laufzeit sind im Test erfasst.
+
+[Grafana 12.4.18](https://github.com/grafana/grafana/blob/v12.4.18/go.mod) referenziert Tempo als Go-Pseudoversion `v1.5.1-0.20260427112133-525d1bab07e0`. Trivy vergleicht sie mit den 2.x-Release-Tags. Für zwei Meldungen ist der Fix im eingebundenen Commit nachweisbar. Die GitHub-Vergleiche ergaben jeweils `ahead` und `behind_by=0`.
+
+- [GO-2026-5528](https://vuln.go.dev/ID/GO-2026-5528) und [Vergleich ab dem Fix 650eb198](https://github.com/grafana/tempo/compare/650eb1985a0776789c8564122990f588a742356f...525d1bab07e0)
+- [GO-2026-5359](https://vuln.go.dev/ID/GO-2026-5359) und [Vergleich ab dem Fix bb8ca663](https://github.com/grafana/tempo/compare/bb8ca663db34a0980c9758b40d918fda3b4dbec3...525d1bab07e0)
+
+Die [Trivy-Regeln](../deployment/grafana-tempo.trivyignore.yaml) gelten nur im Grafana-Scan für diese beiden IDs, den Binärpfad und die exakte Paketversion. Sie laufen am 01.03.2027 ab. Bei einem Versionswechsel die Nachweise erneut prüfen.

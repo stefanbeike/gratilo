@@ -1,5 +1,5 @@
 # Production-only release image. Input is the staged context from stage_grafana.py.
-FROM grafana/grafana:12.4.14@sha256:ae509d9ae8c1021ca32ec370a9ca975d40165eda9fccd1e1102d317ff8787cd7 AS runtime
+FROM grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc AS runtime
 USER root
 RUN apk upgrade --no-cache && apk add --no-cache jq
 COPY --chown=0:0 provisioning/ /etc/grafana/provisioning/

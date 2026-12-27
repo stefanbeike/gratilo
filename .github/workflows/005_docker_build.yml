@@ -142,6 +142,7 @@ jobs:
       with:
         version: v0.76.0
         image-ref: gratilo/grafana:${{ steps.version.outputs.tag }}
+        trivyignores: deployment/grafana-tempo.trivyignore.yaml
         scanners: vuln,secret
         format: table
         severity: HIGH,CRITICAL

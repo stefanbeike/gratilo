@@ -1,0 +1,13 @@
+# Only for the Grafana image. The Go pseudo-version sorts below the release
+# tags even though its commit contains both upstream fixes. See docs/stripe-sct-sandbox.md.
+vulnerabilities:
+  - id: CVE-2026-21728
+    paths: ["usr/share/grafana/bin/grafana"]
+    purls: ["pkg:golang/github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0"]
+    expired_at: 2027-03-01
+    statement: GO-2026-5528 fix 650eb1985a0776789c8564122990f588a742356f is an ancestor of 525d1bab07e0.
+  - id: CVE-2026-28377
+    paths: ["usr/share/grafana/bin/grafana"]
+    purls: ["pkg:golang/github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0"]
+    expired_at: 2027-03-01
+    statement: GO-2026-5359 fix bb8ca663db34a0980c9758b40d918fda3b4dbec3 is an ancestor of 525d1bab07e0.
