@@ -118,7 +118,7 @@ def config(env):
         "grafana/alloy:v1.13.2", "validate", "/etc/config.alloy")
     run("docker", "run", "--rm", "--network", "none",
         "-v", f"{ROOT/'frontend/nginx.conf'}:/tmp/nginx.template:ro", "--entrypoint", "sh",
-        "nginx:1.30.6-alpine3.24", "-ec", """
+        "nginx:1.30.7-alpine3.24", "-ec", """
 export USER_SERVICE_HOST=127.0.0.1 PAYMENT_SERVICE_HOST=127.0.0.1
 envsubst '${USER_SERVICE_HOST} ${PAYMENT_SERVICE_HOST}' < /tmp/nginx.template > /etc/nginx/conf.d/default.conf
 nginx -t

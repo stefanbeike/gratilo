@@ -23,7 +23,7 @@ RUN npm ci --no-audit --no-fund \
 COPY . .
 RUN case "$VITE_PAYMENTS_ENABLED" in true|false) npm run build ;; *) echo "VITE_PAYMENTS_ENABLED must be true or false" >&2; exit 1 ;; esac
 
-FROM nginx:1.30.6-alpine3.24 AS runtime
+FROM nginx:1.30.7-alpine3.24 AS runtime
 
 # CVE-2026-77214 (libexpat), CVE-2026-88806 (libx11), and CVE-2026-111497 (brotli):
 # require fixed stable packages in the runtime image.
@@ -31,6 +31,7 @@ FROM nginx:1.30.6-alpine3.24 AS runtime
 # Patch the libxslt use-after-free/type-confusion findings reported by the image scan.
 # Fail the build if the security fix is not available; allow later patched versions.
 RUN apk add --no-cache --upgrade \
+    'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' \
     'libexpat>=2.9.0-r0' \
     'libx11>=1.8.14-r0' \
     'brotli-libs>=1.2.1-r0' \
