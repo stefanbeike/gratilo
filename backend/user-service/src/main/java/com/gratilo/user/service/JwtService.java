@@ -1,20 +1,24 @@
 package com.gratilo.user.service;
 
 import com.gratilo.user.domain.UserEntity;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import io.micronaut.context.annotation.Value;
 import jakarta.inject.Singleton;
 
-import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
-import java.util.Map;
+
 
 @Singleton
 public class JwtService {
-    private final SecretKey key;
+    private final SecretKeySpec key;
     private final long expirationMinutes;
 
     public JwtService(
@@ -24,19 +28,26 @@ public class JwtService {
         if (secret == null || secret.length() < 32) {
             throw new IllegalStateException("JWT_SECRET must contain at least 32 characters");
         }
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         this.expirationMinutes = expirationMinutes;
     }
 
     public String generateToken(UserEntity user) {
         Instant now = Instant.now();
-        return Jwts.builder()
-                .claims(Map.of("user_id", user.getId().toString(), "email", user.getEmail()))
+        var claims = new JWTClaimsSet.Builder()
+                .claim("user_id", user.getId().toString())
+                .claim("email", user.getEmail())
                 .subject(user.getId().toString())
                 .issuer("gratilo-user-service")
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(expirationMinutes * 60)))
-                .signWith(key, Jwts.SIG.HS256)
-                .compact();
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(expirationMinutes * 60)))
+                .build();
+        var token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+        try {
+            token.sign(new MACSigner(key));
+            return token.serialize();
+        } catch (JOSEException failure) {
+            throw new IllegalStateException("JWT signing failed", failure);
+        }
     }
 }

@@ -28,15 +28,13 @@ dependencies {
     implementation 'io.micronaut.micrometer:micronaut-micrometer-registry-prometheus'
     implementation 'io.projectreactor:reactor-core'
     implementation 'org.mindrot:jbcrypt:0.4'
-    implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+    implementation 'com.nimbusds:nimbus-jose-jwt'
 
     runtimeOnly 'ch.qos.logback:logback-classic'
     runtimeOnly 'org.yaml:snakeyaml'
     runtimeOnly 'org.hibernate.orm:hibernate-core'
     runtimeOnly 'org.postgresql:postgresql'
     runtimeOnly 'org.eclipse.angus:angus-mail'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
 
     testImplementation 'io.micronaut:micronaut-http-client'
     testImplementation 'io.micronaut.test:micronaut-test-junit5'
