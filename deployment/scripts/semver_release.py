@@ -14,7 +14,8 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-SERVICES = ("frontend", "user-service", "payment-service", "grafana")
+APP_SERVICES = ("frontend", "user-service", "payment-service")
+SERVICES = APP_SERVICES + ("grafana",)
 REGISTRY = "070351676632.dkr.ecr.eu-central-1.amazonaws.com"
 STABLE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -225,9 +226,10 @@ def summary(plan, commit, outcome, rows=(), error=None):
     return "\n".join(lines) + "\n"
 
 
-def publish(github, ecr, plan, commit, sha_tag, write_summary, existing_tag=False, verify_main=False):
+def publish(github, ecr, plan, commit, sha_tag, write_summary, existing_tag=False, verify_main=False, app_only=False):
+    services = APP_SERVICES if app_only else SERVICES
     rows = [{"service": service, "semver_image": ecr.image(service, plan["version"]),
-             "sha_image": ecr.image(service, sha_tag), "pushed": []} for service in SERVICES]
+             "sha_image": ecr.image(service, sha_tag), "pushed": []} for service in services]
     write_attempted, tag_confirmed = False, existing_tag
     def recheck():
         if verify_main:
@@ -243,12 +245,12 @@ def publish(github, ecr, plan, commit, sha_tag, write_summary, existing_tag=Fals
         if not existing_tag and (not stable_version(plan["previous_version"]) or next_version([plan["previous_version"]], plan["version_bump"]) != plan):
             raise ReleaseError("Invalid planned SemVer version")
         recheck()
-        for service in SERVICES:
+        for service in services:
             ecr.require_immutable(service)
             for tag in (sha_tag, plan["version"]):
                 if ecr.digest(service, tag) is not None:
                     raise ReleaseError(f"Version conflict: ECR tag exists for gratilo/{service}; no overwrite or automatic retry")
-        for service in SERVICES:
+        for service in services:
             ecr.prepare(service, sha_tag, plan["version"])
         # Recheck immediately before the first publication, after all preflight work.
         recheck()
@@ -262,12 +264,12 @@ def publish(github, ecr, plan, commit, sha_tag, write_summary, existing_tag=Fals
             if not sha_digest or sha_digest != version_digest:
                 raise ReleaseError("Image tags do not have the same confirmed digest for " + row["service"])
             row["digest"] = sha_digest
-        # All eight ECR references are verified before any Git reference is written.
+        # All selected ECR references are verified before any Git reference is written.
         recheck()
         if not existing_tag:
             github.create_tag(plan["version"], commit)
         tag_confirmed = True
-        write_summary(summary(plan, commit, "ERFOLGREICH – vier Images, beide Tags und Git-Tag bestätigt", rows))
+        write_summary(summary(plan, commit, f"ERFOLGREICH – {len(rows)} Images, beide Tags und Git-Tag bestätigt", rows))
         return rows
     except Exception as error:
         safe = str(error) if isinstance(error, ReleaseError) else "Unexpected release failure; details suppressed"
@@ -305,7 +307,8 @@ def main():
             plan = {"version_bump": bump, "previous_version": os.environ.get("PREVIOUS_VERSION", ""),
                     "version": os.environ.get("RELEASE_VERSION", "")}
             rows = publish(github, ECR(os.environ), plan, commit, os.environ.get("IMAGE_TAG", ""),
-                           lambda text: append_file("GITHUB_STEP_SUMMARY", text), verify_main=True)
+                           lambda text: append_file("GITHUB_STEP_SUMMARY", text), verify_main=True,
+                           app_only=os.environ.get("APP_ONLY") == "true")
             append_file("GITHUB_OUTPUT", "".join(f"{row['service'].replace('-', '_')}_image={row['semver_image'].rsplit(':', 1)[0]}@{row['digest']}\n" for row in rows))
         return
     if sys.argv[1] in ("tag-plan", "tag-publish"):

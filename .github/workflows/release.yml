@@ -2,6 +2,10 @@ name: Gratilo Release & Deploy Production
 on:
   workflow_dispatch:
     inputs:
+      app_only:
+        description: 'Publish and deploy only the Gratilo app, leave standalone Grafana unchanged'
+        type: boolean
+        default: false
       version_bump:
         description: Stable SemVer increment
         required: true
@@ -81,6 +85,7 @@ jobs:
     uses: ./.github/workflows/007_deploy_ecs.yml
     with:
       # Resolve the repository switch outside any environment-scoped job.
+      app_only: ${{ inputs.app_only }}
       ecr_publish_enabled: ${{ vars.ECR_PUBLISH_ENABLED }}
       image_tag: ${{ needs.images.outputs.image_tag }}
       version_bump: ${{ inputs.version_bump }}
@@ -95,6 +100,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/deploy-production.yml
     with:
+      app_only: ${{ inputs.app_only }}
       version: ${{ needs.version.outputs.version }}
       image_tag: ${{ needs.images.outputs.image_tag }}
       frontend_image: ${{ needs.publish.outputs.frontend_image }}

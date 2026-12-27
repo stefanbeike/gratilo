@@ -113,6 +113,12 @@ class PublicationTest(unittest.TestCase):
     def run_publish(self, sha_tag=SHA_TAG):
         return release.publish(self.github, self.ecr, self.plan, COMMIT, sha_tag, self.summaries.append)
 
+    def test_app_only_publishes_all_three_services_and_tags_last(self):
+        rows = release.publish(self.github, self.ecr, self.plan, COMMIT, SHA_TAG, self.summaries.append, app_only=True)
+        self.assertEqual(["frontend", "user-service", "payment-service"], [row["service"] for row in rows])
+        self.assertEqual(6, sum(event[0] == "push" for event in self.events))
+        self.assertEqual("create-git", self.events[-1][0])
+
     def test_two_tags_share_each_digest_and_git_tag_is_last(self):
         rows = self.run_publish()
         pushes = [event for event in self.events if event[0] == "push"]

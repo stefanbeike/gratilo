@@ -5,16 +5,16 @@ import re
 import subprocess
 import sys
 
-from semver_release import DIGEST, SERVICES, stable_version
+from semver_release import APP_SERVICES, DIGEST, SERVICES, stable_version
 
 
-def resolve(version, account, region, describe, expected_commit=None):
+def resolve(version, account, region, describe, expected_commit=None, app_only=False):
     if stable_version(version) is None or len(version) > 128:
         raise ValueError("Expected vMAJOR.MINOR.PATCH without prerelease or leading zeroes")
     if account != "070351676632" or region != "eu-central-1":
         raise ValueError("Unexpected deployment account or region")
     images, common_tags = {}, None
-    for service in SERVICES:
+    for service in (APP_SERVICES if app_only else SERVICES):
         response = describe(service, version)
         details = response.get("imageDetails", [])
         if len(details) != 1:
@@ -77,7 +77,8 @@ def main():
             raise ValueError("Published release image not available: " + service)
         return json.loads(result.stdout)
 
-    images, provenance = resolve(version, account, region, describe, expected_commit=commit)
+    images, provenance = resolve(version, account, region, describe, expected_commit=commit,
+                                 app_only=os.environ.get("APP_ONLY") == "true")
     verify_publish_outputs(images, provenance, os.environ)
     with open(os.environ["GITHUB_ENV"], "a") as output:
         output.write("IMAGE_TAG=" + version + "\n")
@@ -94,4 +95,4 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, OSError):
-        sys.exit("Release selection failed: check version, all four immutable images and common build provenance; provider details suppressed.")
+        sys.exit("Release selection failed: check version, all selected immutable images and common build provenance; provider details suppressed.")

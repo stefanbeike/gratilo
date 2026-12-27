@@ -95,3 +95,7 @@ Der Release aktualisiert DOMPurify, Nginx, BusyBox, Micrometer und Grafana. Für
 - [GO-2026-5359](https://vuln.go.dev/ID/GO-2026-5359) und [Vergleich ab dem Fix bb8ca663](https://github.com/grafana/tempo/compare/bb8ca663db34a0980c9758b40d918fda3b4dbec3...525d1bab07e0)
 
 Die [Trivy-Regeln](../deployment/grafana-tempo.trivyignore.yaml) gelten nur im Grafana-Scan für diese beiden IDs, den Binärpfad und die exakte Paketversion. Sie laufen am 01.03.2027 ab. Bei einem Versionswechsel die Nachweise erneut prüfen.
+
+### Release nur für die App
+
+Für die SCT-Einführung ist `app_only=true` vorgesehen. Die Option veröffentlicht Frontend, User-Service und Payment-Service mit identischen Prüfungen auf unveränderliche Tags und gemeinsame Build-Herkunft. Der Produktionsreview bleibt erforderlich. Die separate Grafana-Infrastruktur ist noch nicht eingerichtet. Das Grafana-Image wird weiterhin gebaut, geprüft und lokal im Runner getestet. Bei diesem Release gibt es dafür keinen ECR-Tag und kein Grafana-Update. Ein Grafana-Retry für diese Version ist deshalb nicht möglich. Der vollständige Vier-Image-Release bleibt Standard.

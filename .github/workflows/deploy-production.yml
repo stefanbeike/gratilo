@@ -2,6 +2,10 @@ name: Deploy approved Gratilo release to production
 on:
   workflow_call:
     inputs:
+      app_only:
+        description: 'Publish and deploy only the Gratilo app, leave standalone Grafana unchanged'
+        type: boolean
+        default: false
       version:
         required: true
         type: string
@@ -58,6 +62,7 @@ jobs:
       actions: read
       id-token: write
     env:
+      APP_ONLY: ${{ inputs.app_only }}
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
       AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -101,7 +106,11 @@ jobs:
     - name: Validate deployment configuration
       run: |
         python3 deployment/scripts/validate_release_configuration.py production
-        python3 deployment/scripts/deploy_grafana.py validate
+        if [[ "$APP_ONLY" != true ]]; then
+          python3 deployment/scripts/deploy_grafana.py validate
+        else
+          [[ "$GRAFANA_RETRY_ONLY" == false ]]
+        fi
         if [[ "$GRAFANA_RETRY_ONLY" == true ]]; then
           [[ "$GRAFANA_RETRY_CONFIRMATION" == 'RETRY GRAFANA gratilo-production' ]]
         fi
@@ -120,9 +129,11 @@ jobs:
         [[ "$(aws sts get-caller-identity --query Account --output text)" == "$AWS_ACCOUNT_ID" ]]
         python3 deployment/scripts/resolve_release_images.py
     - name: Check Grafana infrastructure before service updates
+      if: ${{ !inputs.app_only }}
       run: python3 deployment/scripts/deploy_grafana.py preflight
     - name: Deploy, verify and roll back on failure
       if: ${{ !inputs.grafana_retry_only }}
       run: bash deployment/scripts/deploy_ecs.sh
     - name: Deploy and verify Grafana independently
+      if: ${{ !inputs.app_only }}
       run: python3 deployment/scripts/deploy_grafana.py deploy
