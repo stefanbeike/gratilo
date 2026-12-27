@@ -80,3 +80,7 @@ Die Datenbanktests benötigen explizit isolierte Wegwerfdatenbanken auf Loopback
 - **Noch offen im Webpfad** sind die vertragliche Teilnahme- und Rollenprüfung, die Behandlung eines Teamwechsels nach Öffnen einer bereits erstellten Stripe-Session und die automatische Klärung ungewisser Session-Anlagen nach einem Timeout. Die Quote wird bei Session-Erstellung geprüft. Bereits geöffnete Sessions werden bei Teamänderung nicht automatisch geschlossen. Android wurde nicht auf V19 umgestellt.
 - **Betrieb und Geldfluss** benötigen echte Sandbox-Tests für Karten und Wallets, KYC-Sperren, Teil- und Vollrefund, Reversal, Dispute, Timeout und Bankauszahlung. Ein eigener Refund-Auslöser, ein vollständiges unveränderliches Geldjournal, täglicher Bankabgleich und Alarmierung für dauerhaft fehlerhafte Ereignisse stehen aus. Die Preisrechnung des Konzepts ist kein Istkostenbericht.
 - **Freigaben G1–G8** bleiben offen. Arbeitnehmermodell, Einzel und Pool, Vertragsstand, UG, Haftung, Capabilities, Preise, Auszahlungstakt und Wirtschaftlichkeit brauchen Nachweise. Terminal und PayPal bleiben separate Optionen. Kein Deployment, keine Kontoeinrichtung und keine Livefreigabe.
+
+## ECS-Release
+
+Im GitHub-Workflow „Gratilo Release & Deploy Production“ auf `main` die drei Eingaben `stripe_test_mode`, `new_pricing_enabled` und `sct_web_enabled` aktivieren. `stripe_test_payouts_enabled` bleibt aus. Die Schalter gelten pro Release und müssen bei Folge-Releases erneut gesetzt werden. GitHub verlangt vor dem Rollout die persönliche Freigabe für `production`.

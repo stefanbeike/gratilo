@@ -22,8 +22,12 @@ on:
         description: 'For sandbox payouts, type ENABLE STRIPE TEST PAYOUTS'
         required: false
         type: string
+      sct_web_enabled:
+        description: 'Use SCT Web for singles and pools (requires Stripe test mode and versioned pricing)'
+        type: boolean
+        default: false
       new_pricing_enabled:
-        description: 'Enable versioned Direct Charges and provisional pool commission (Stripe sandbox only)'
+        description: 'Enable versioned pricing (Stripe sandbox only)'
         required: true
         type: boolean
         default: false
@@ -99,6 +103,7 @@ jobs:
       grafana_image: ${{ needs.publish.outputs.grafana_image }}
       stripe_test_mode: ${{ inputs.stripe_test_mode }}
       stripe_test_confirmation: ${{ inputs.stripe_test_confirmation }}
+      sct_web_enabled: ${{ inputs.sct_web_enabled }}
       new_pricing_enabled: ${{ inputs.new_pricing_enabled }}
       stripe_test_payouts_enabled: ${{ inputs.stripe_test_payouts_enabled }}
       stripe_test_payout_confirmation: ${{ inputs.stripe_test_payout_confirmation }}

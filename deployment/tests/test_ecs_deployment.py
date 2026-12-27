@@ -154,6 +154,13 @@ class EcsDeploymentTest(unittest.TestCase):
         env={e["name"]:e["value"] for e in result["environment"]}
         refs={e["name"]:e["valueFrom"] for e in result["secrets"]}
         self.assertEqual("true",env["GRATILO_NEW_PRICING_ENABLED"])
+        with self.assertRaisesRegex(ValueError, "SCT Web requires"):
+            renderer.render(response, self.images, {**config, "GRATILO_SCT_WEB_ENABLED":"true", "GRATILO_NEW_PRICING_ENABLED":"false"})
+        sct = renderer.render(response, self.images, {**config, "GRATILO_SCT_WEB_ENABLED":"true"})
+        flags = {e["name"]: e["value"] for e in sct["containerDefinitions"][2]["environment"]}
+        self.assertEqual("true", flags["GRATILO_SCT_WEB_ENABLED"])
+        self.assertEqual("true", flags["STRIPE_TEST_ONLY"])
+        self.assertEqual("true", flags["STRIPE_SANDBOX_PAYOUTS"])
         self.assertEqual("5.00",env["GRATILO_PLATFORM_FEE_PERCENT"])
         self.assertEqual("45",env["GRATILO_PLATFORM_FEE_FIXED_MINOR"])
         self.assertNotIn("GRATILO_POOL_COMMISSION_FIXED_MINOR",env)

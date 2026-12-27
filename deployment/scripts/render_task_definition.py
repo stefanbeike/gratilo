@@ -56,6 +56,10 @@ def render(response, images, config):
     pricing_mode=config.get("GRATILO_NEW_PRICING_ENABLED","false")
     require(pricing_mode in ("true","false"),"GRATILO_NEW_PRICING_ENABLED must be explicitly true or false")
     require(pricing_mode!="true" or stripe_test_mode,"New pricing can only be enabled in Stripe test mode")
+    sct_web = config.get("GRATILO_SCT_WEB_ENABLED", "false")
+    require(sct_web in ("true", "false"), "Invalid SCT Web flag")
+    require(sct_web != "true" or (stripe_test_mode and pricing_mode == "true"),
+            "SCT Web requires Stripe test mode and versioned pricing")
     platform_fee_collector_mode=config.get("STRIPE_CONNECT_PLATFORM_FEES_ENABLED","false")
     require(platform_fee_collector_mode in ("true","false"),"STRIPE_CONNECT_PLATFORM_FEES_ENABLED must be explicitly true or false")
     require(platform_fee_collector_mode!="true" or stripe_test_mode,"Platform fee collector preview can only be enabled in Stripe test mode")
@@ -98,6 +102,8 @@ def render(response, images, config):
                 # A release may explicitly enable the versioned model; inherited true is never implicit approval.
                 if "GRATILO_NEW_PRICING_ENABLED" in config or "GRATILO_NEW_PRICING_ENABLED" in values:
                     values["GRATILO_NEW_PRICING_ENABLED"]=pricing_mode
+                if "GRATILO_SCT_WEB_ENABLED" in config or "GRATILO_SCT_WEB_ENABLED" in values:
+                    values["GRATILO_SCT_WEB_ENABLED"] = sct_web
                 if "PAYMENTS_TEST_USER_IDS" in values:
                     values["PAYMENTS_TEST_USER_IDS"] = ""
             container["environment"] = [{"name": key, "value": value} for key, value in values.items()]
